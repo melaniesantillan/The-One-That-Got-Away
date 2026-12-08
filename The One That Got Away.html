@@ -1,0 +1,854 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>inAnotherLife.ts — Cinematic Editor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --bg-void: #030306;
+      --monitor-bg: #07080d;
+      --chrome-bg: #0b0c13;
+      --tab-inactive: #08090f;
+      --border-subtle: rgba(255, 255, 255, 0.07);
+      --line-num: #454b62;
+      --line-num-active: #dff6ff;
+
+      --tok-kw: #c678dd;
+      --tok-fn: #61afef;
+      --tok-var: #ff5c7c;
+      --tok-str: #ffd166;
+      --tok-comment: #ff66c4;
+      --tok-punc: #9aa5ce;
+      --tok-diag: #ff4d6d;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background-color: var(--bg-void);
+      color: #eef2ff;
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    .viewport {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background:
+        radial-gradient(circle at 50% 48%, rgba(36, 44, 78, 0.24) 0%, rgba(10, 12, 22, 0.65) 45%, var(--bg-void) 82%);
+      overflow: hidden;
+    }
+
+    .viewport::after {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background: radial-gradient(circle at center, transparent 48%, rgba(0, 0, 0, 0.78) 100%);
+      z-index: 30;
+    }
+
+    .camera-rig {
+      position: relative;
+      will-change: transform;
+      transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .camera-rig.zoom-out-transition {
+      transition: transform 1.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .editor-window {
+      width: 820px;
+      max-width: 94vw;
+      background: linear-gradient(180deg, rgba(13, 15, 24, 0.98) 0%, var(--monitor-bg) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 14px;
+      box-shadow:
+        0 35px 90px rgba(0, 0, 0, 0.95),
+        0 0 65px rgba(97, 175, 239, 0.08),
+        0 0 110px rgba(198, 120, 221, 0.06),
+        inset 0 1px 0 rgba(255, 255, 255, 0.1);
+      overflow: visible;
+      position: relative;
+    }
+
+    .tab-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 10px 14px 0 14px;
+      background: var(--chrome-bg);
+      border-bottom: 1px solid var(--border-subtle);
+      border-radius: 14px 14px 0 0;
+      font-size: 13px;
+    }
+
+    .tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px 9px;
+      border-radius: 8px 8px 0 0;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+      position: relative;
+    }
+
+    .tab.active {
+      background: var(--monitor-bg);
+      color: #f4f7ff;
+      border: 1px solid var(--border-subtle);
+      border-bottom-color: var(--monitor-bg);
+      margin-bottom: -1px;
+      text-shadow: 0 0 12px rgba(255, 255, 255, 0.25);
+    }
+
+    .tab.active::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 10%;
+      right: 10%;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, #61afef, transparent);
+      box-shadow: 0 0 10px #61afef;
+    }
+
+    .tab.inactive {
+      background: var(--tab-inactive);
+      color: #6b728e;
+      opacity: 0.72;
+    }
+
+    .badge-ts {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 3px;
+      background: rgba(49, 120, 198, 0.26);
+      color: #58a6ff;
+      border: 1px solid rgba(88, 166, 255, 0.4);
+      box-shadow: 0 0 8px rgba(88, 166, 255, 0.25);
+    }
+
+    .badge-js {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 3px;
+      background: rgba(247, 223, 30, 0.16);
+      color: #f7df1e;
+      border: 1px solid rgba(247, 223, 30, 0.35);
+    }
+
+    .tab-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #ffd166;
+      box-shadow: 0 0 8px #ffd166;
+      margin-left: 4px;
+    }
+
+    .tab-close {
+      font-size: 12px;
+      opacity: 0.5;
+      margin-left: 4px;
+    }
+
+    .breadcrumb-bar {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 18px;
+      background: rgba(9, 10, 16, 0.92);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+      font-size: 12px;
+      color: #6e7694;
+    }
+
+    .bc-sep {
+      opacity: 0.45;
+    }
+
+    .bc-file {
+      color: #aeb7d6;
+    }
+
+    .bc-fn {
+      color: var(--tok-var);
+      text-shadow: 0 0 10px rgba(255, 92, 124, 0.35);
+    }
+
+    .code-body {
+      padding: 20px 24px 32px 14px;
+      font-size: 22px;
+      line-height: 1.72;
+      position: relative;
+    }
+
+    .code-line {
+      display: flex;
+      align-items: center;
+      min-height: 38px;
+      position: relative;
+      border-radius: 6px;
+      padding: 0 8px;
+      transition: background-color 0.2s ease;
+    }
+
+    .code-line.active-line {
+      background: rgba(255, 255, 255, 0.025);
+    }
+
+    .line-number {
+      width: 44px;
+      flex-shrink: 0;
+      text-align: right;
+      padding-right: 18px;
+      font-size: 15px;
+      color: var(--line-num);
+      transition: color 0.2s ease, text-shadow 0.2s ease;
+    }
+
+    .code-line.active-line .line-number {
+      color: var(--line-num-active);
+      text-shadow: 0 0 12px rgba(97, 175, 239, 0.75);
+      font-weight: 600;
+    }
+
+    .line-code-wrap {
+      position: relative;
+      white-space: pre;
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .line-reflection {
+      position: absolute;
+      left: 0;
+      top: 76%;
+      white-space: pre;
+      transform: scaleY(-0.62);
+      transform-origin: top;
+      opacity: 0.22;
+      filter: blur(1.4px);
+      pointer-events: none;
+      mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.9), transparent 85%);
+      -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.9), transparent 85%);
+    }
+
+    .caret {
+      display: inline-block;
+      width: 2.5px;
+      height: 1.18em;
+      background-color: #fff6d6;
+      box-shadow:
+        0 0 6px #ffffff,
+        0 0 14px #ffd166,
+        0 0 24px rgba(255, 209, 102, 0.75);
+      margin-left: 1px;
+      vertical-align: middle;
+      animation: caretBlink 0.9s steps(1) infinite;
+    }
+
+    .caret.typing {
+      animation: none;
+      opacity: 1;
+    }
+
+    @keyframes caretBlink {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0.15; }
+    }
+
+    .tok-kw {
+      color: var(--tok-kw);
+      text-shadow: 0 0 14px rgba(198, 120, 221, 0.45);
+    }
+
+    .tok-fn {
+      color: var(--tok-fn);
+      text-shadow: 0 0 14px rgba(97, 175, 239, 0.45);
+    }
+
+    .tok-var {
+      color: var(--tok-var);
+      text-shadow: 0 0 14px rgba(255, 92, 124, 0.45);
+    }
+
+    .tok-str {
+      color: var(--tok-str);
+      text-shadow: 0 0 14px rgba(255, 209, 102, 0.45);
+    }
+
+    .tok-comment {
+      color: var(--tok-comment);
+      font-style: italic;
+      text-shadow: 0 0 16px rgba(255, 102, 196, 0.55);
+    }
+
+    .tok-punc {
+      color: var(--tok-punc);
+      text-shadow: 0 0 8px rgba(154, 165, 206, 0.25);
+    }
+
+    .squiggly-error {
+      text-decoration: underline wavy #ff3b5c;
+      text-decoration-thickness: 1.5px;
+      text-underline-offset: 4px;
+    }
+
+    .inline-diagnostic {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: 16px;
+      padding: 1px 8px;
+      border-radius: 4px;
+      background: rgba(255, 59, 92, 0.14);
+      border: 1px solid rgba(255, 59, 92, 0.32);
+      color: #ff5c7c;
+      font-size: 14px;
+      font-weight: 500;
+      text-shadow: 0 0 10px rgba(255, 59, 92, 0.55);
+      opacity: 0;
+      transform: translateX(-6px);
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+
+    .inline-diagnostic.visible {
+      opacity: 1;
+      transform: translateX(0);
+    }
+
+    .autocomplete-popup {
+      position: absolute;
+      top: calc(100% + 4px);
+      left: 72px;
+      width: 210px;
+      background: rgba(15, 18, 29, 0.97);
+      border: 1px solid rgba(97, 175, 239, 0.35);
+      border-radius: 7px;
+      padding: 4px;
+      box-shadow:
+        0 18px 40px rgba(0, 0, 0, 0.88),
+        0 0 24px rgba(97, 175, 239, 0.18);
+      z-index: 40;
+      font-size: 14px;
+      opacity: 0;
+      transform: translateY(-4px) scale(0.97);
+      pointer-events: none;
+      transition: opacity 0.16s ease, transform 0.16s ease;
+    }
+
+    .autocomplete-popup.visible {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+
+    .ac-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 5px 10px;
+      border-radius: 5px;
+      color: #cbd5f5;
+    }
+
+    .ac-item-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .ac-icon {
+      font-size: 11px;
+      color: #ffd166;
+      opacity: 0.85;
+    }
+
+    .ac-item.selected {
+      background: rgba(45, 114, 210, 0.55);
+      color: #ffffff;
+      box-shadow: inset 0 0 0 1px rgba(97, 175, 239, 0.45);
+    }
+
+    .ac-hint {
+      font-size: 10px;
+      color: rgba(255, 255, 255, 0.65);
+    }
+
+    .floating-controls {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px;
+      border-radius: 12px;
+      background: rgba(12, 14, 22, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+      font-family: "Inter", sans-serif;
+    }
+
+    .ctrl-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 13px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.04);
+      color: #e2e8f0;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .ctrl-btn:hover {
+      background: rgba(97, 175, 239, 0.16);
+      border-color: rgba(97, 175, 239, 0.42);
+      color: #ffffff;
+    }
+
+    .ctrl-btn:active {
+      transform: scale(0.96);
+    }
+
+    .ctrl-btn.active-mode {
+      background: rgba(198, 120, 221, 0.18);
+      border-color: rgba(198, 120, 221, 0.45);
+      color: #f5d0fe;
+    }
+
+    .ctrl-btn svg {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+    }
+
+    .watermark {
+      position: fixed;
+      bottom: 24px;
+      left: 24px;
+      z-index: 40;
+      font-family: "Inter", sans-serif;
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.28);
+      letter-spacing: 0.02em;
+      pointer-events: none;
+    }
+
+    @media (max-width: 640px) {
+      .code-body {
+        font-size: 16px;
+        padding: 16px 14px 24px 8px;
+      }
+      .code-line {
+        min-height: 30px;
+      }
+      .line-number {
+        width: 34px;
+        padding-right: 10px;
+        font-size: 12px;
+      }
+      .floating-controls {
+        bottom: 14px;
+        right: 14px;
+        left: 14px;
+        justify-content: center;
+        flex-wrap: wrap;
+      }
+      .watermark {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="viewport" id="viewport">
+    <div class="camera-rig" id="cameraRig">
+      <div class="editor-window" id="editorWindow">
+        <div class="tab-bar">
+          <div class="tab active">
+            <span class="badge-ts">TS</span>
+            <span>inAnotherLife.ts</span>
+            <span class="tab-dot"></span>
+          </div>
+          <div class="tab inactive">
+            <span class="badge-js">TS</span>
+            <span>ryz1297.ts</span>
+            <span class="tab-close">×</span>
+          </div>
+        </div>
+
+        <div class="breadcrumb-bar">
+          <span>ryz1297</span>
+          <span class="bc-sep">&gt;</span>
+          <span>src</span>
+          <span class="bc-sep">&gt;</span>
+          <span class="bc-file">inAnotherLife.ts</span>
+          <span class="bc-sep">&gt;</span>
+          <span class="bc-fn">fn regret</span>
+        </div>
+
+        <div class="code-body" id="codeBody"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="watermark">@ryz1297 • inAnotherLife.ts</div>
+
+  <div class="floating-controls">
+    <button class="ctrl-btn" id="replayBtn" type="button" title="Replay animation">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+        <path d="M3 3v5h5" />
+      </svg>
+      <span>Replay</span>
+    </button>
+
+    <button class="ctrl-btn active-mode" id="cameraToggleBtn" type="button" title="Toggle dynamic camera follow vs full code view">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+        <circle cx="12" cy="13" r="4" />
+      </svg>
+      <span id="cameraToggleLabel">Camera Follow</span>
+    </button>
+
+    <button class="ctrl-btn" id="speedBtn" type="button" title="Cycle typing speed">
+      <span id="speedLabel">1.0x</span>
+    </button>
+
+    <button class="ctrl-btn" id="soundBtn" type="button" title="Toggle soft mechanical key clicks">
+      <svg id="soundIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+        <line x1="23" y1="9" x2="17" y2="15" />
+        <line x1="17" y1="9" x2="23" y2="15" />
+      </svg>
+      <span id="soundLabel">Sound Off</span>
+    </button>
+  </div>
+
+  <script>
+    const SCRIPT_LINES = [
+      { text: 'async function regret(you) {', charDelay: 46, pauseAfter: 180 },
+      { text: '  i.shouldveTold(', charDelay: 46, pauseAfter: 120 },
+      { text: '    you,', charDelay: 50, pauseAfter: 130 },
+      { text: '    whatYou.meantTo("me")', charDelay: 46, pauseAfter: 140 },
+      { text: '  );', charDelay: 52, pauseAfter: 240 },
+      { text: '  // whoa...', charDelay: 62, pauseAfter: 300 },
+      { text: '  because.nowI.pay("the price");', charDelay: 48, pauseAfter: 340 },
+      { text: '  if (inAnother("life")) {', charDelay: 48, pauseAfter: 220 },
+      { text: '    iWouldBe(', charDelay: 48, pauseAfter: 120 },
+      { text: '      your("girl")', charDelay: 54, pauseAfter: 150 },
+      { text: '    );', charDelay: 50, pauseAfter: 200 },
+      { text: '    weKeep.allOur("promises");', charDelay: 46, pauseAfter: 220 },
+      { text: '    return usAgainst("the world");', charDelay: 46, pauseAfter: 240 },
+      { text: '  }', charDelay: 55, pauseAfter: 160 },
+      { text: '}', charDelay: 60, pauseAfter: 300 }
+    ];
+
+    const cameraRig = document.getElementById('cameraRig');
+    const codeBody = document.getElementById('codeBody');
+    const replayBtn = document.getElementById('replayBtn');
+    const cameraToggleBtn = document.getElementById('cameraToggleBtn');
+    const cameraToggleLabel = document.getElementById('cameraToggleLabel');
+    const speedBtn = document.getElementById('speedBtn');
+    const speedLabel = document.getElementById('speedLabel');
+    const soundBtn = document.getElementById('soundBtn');
+    const soundLabel = document.getElementById('soundLabel');
+    const soundIcon = document.getElementById('soundIcon');
+
+    let cameraFollow = true;
+    let speedMultiplier = 1;
+    let soundEnabled = false;
+    let keySynth = null;
+    let animationToken = 0;
+
+    const lineElements = SCRIPT_LINES.map((_, index) => {
+      const lineRow = document.createElement('div');
+      lineRow.className = 'code-line';
+
+      const lineNum = document.createElement('span');
+      lineNum.className = 'line-number';
+      lineNum.textContent = String(index + 1).padStart(2, '0');
+
+      const codeWrap = document.createElement('div');
+      codeWrap.className = 'line-code-wrap';
+
+      const codeSpan = document.createElement('span');
+      const reflectionSpan = document.createElement('span');
+      reflectionSpan.className = 'line-reflection';
+      reflectionSpan.style.display = 'none';
+
+      const caret = document.createElement('span');
+      caret.className = 'caret';
+      caret.style.display = 'none';
+
+      codeWrap.appendChild(codeSpan);
+      codeWrap.appendChild(reflectionSpan);
+      codeWrap.appendChild(caret);
+
+      let diagEl = null;
+      if (index === 6) {
+        diagEl = document.createElement('span');
+        diagEl.className = 'inline-diagnostic';
+        diagEl.textContent = '! cost';
+        codeWrap.appendChild(diagEl);
+      }
+
+      let acPopup = null;
+      if (index === 9) {
+        acPopup = document.createElement('div');
+        acPopup.className = 'autocomplete-popup';
+        acPopup.innerHTML = `
+          <div class="ac-item">
+            <span class="ac-item-left"><span class="ac-icon">abc</span>"girl"</span>
+          </div>
+          <div class="ac-item selected">
+            <span class="ac-item-left"><span class="ac-icon">abc</span>"yours"</span>
+            <span class="ac-hint">Tab</span>
+          </div>
+          <div class="ac-item">
+            <span class="ac-item-left"><span class="ac-icon">abc</span>"here"</span>
+          </div>
+        `;
+        codeWrap.appendChild(acPopup);
+      }
+
+      lineRow.appendChild(lineNum);
+      lineRow.appendChild(codeWrap);
+      codeBody.appendChild(lineRow);
+
+      return { lineRow, codeSpan, reflectionSpan, caret, diagEl, acPopup };
+    });
+
+    function highlightCode(rawText) {
+      if (!rawText) return '';
+
+      const escaped = rawText
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+
+      if (escaped.trimStart().startsWith('//')) {
+        return `<span class="tok-comment">${escaped}</span>`;
+      }
+
+      const tokenRegex = /("[^"]*"?)|\b(async|function|if|return)\b|\b(regret|shouldveTold|meantTo|inAnother|iWouldBe|your|allOur)\b|\b(i|you|whatYou|because|nowI|pay|weKeep|usAgainst)\b|([(){};.,])/g;
+
+      return escaped.replace(tokenRegex, (match, strTok, kwTok, fnTok, varTok, puncTok) => {
+        if (strTok !== undefined) {
+          return `<span class="tok-str">${strTok}</span>`;
+        }
+        if (kwTok !== undefined) {
+          return `<span class="tok-kw">${kwTok}</span>`;
+        }
+        if (fnTok !== undefined) {
+          return `<span class="tok-fn">${fnTok}</span>`;
+        }
+        if (varTok !== undefined) {
+          if (varTok === 'pay') {
+            return `<span class="tok-var squiggly-error">${varTok}</span>`;
+          }
+          return `<span class="tok-var">${varTok}</span>`;
+        }
+        if (puncTok !== undefined) {
+          return `<span class="tok-punc">${puncTok}</span>`;
+        }
+        return match;
+      });
+    }
+
+    function updateCamera(lineIdx, charIdx, isFinished = false) {
+      if (!cameraFollow || isFinished) {
+        cameraRig.classList.add('zoom-out-transition');
+        cameraRig.style.transform = 'translate3d(0px, 0px, 0px) scale(1)';
+        return;
+      }
+
+      cameraRig.classList.remove('zoom-out-transition');
+
+      const isMobile = window.innerWidth < 640;
+      const baseScale = isMobile ? 1.04 : 1.14;
+      const rowNorm = lineIdx / (SCRIPT_LINES.length - 1);
+      const panY = (0.45 - rowNorm) * (isMobile ? 90 : 135);
+
+      cameraRig.style.transform = `translate3d(0px, ${panY.toFixed(1)}px, 0px) scale(${baseScale})`;
+    }
+
+    function triggerKeyClick() {
+      if (!soundEnabled || typeof Tone === 'undefined') return;
+      try {
+        if (!keySynth) {
+          keySynth = new Tone.MembraneSynth({
+            pitchDecay: 0.008,
+            octaves: 2,
+            envelope: { attack: 0.001, decay: 0.035, sustain: 0, release: 0.01 }
+          }).toDestination();
+          keySynth.volume.value = -22;
+        }
+        const pitch = 190 + Math.random() * 55;
+        keySynth.triggerAttackRelease(pitch, '64n');
+      } catch (e) {
+      }
+    }
+
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms / speedMultiplier));
+
+    async function runSequence() {
+      const currentToken = ++animationToken;
+
+      lineElements.forEach((el) => {
+        el.lineRow.classList.remove('active-line');
+        el.codeSpan.innerHTML = '';
+        el.reflectionSpan.innerHTML = '';
+        el.reflectionSpan.style.display = 'none';
+        el.caret.style.display = 'none';
+        el.caret.classList.remove('typing');
+        if (el.diagEl) el.diagEl.classList.remove('visible');
+        if (el.acPopup) el.acPopup.classList.remove('visible');
+      });
+
+      updateCamera(0, 0, false);
+      await wait(320);
+
+      for (let lineIdx = 0; lineIdx < SCRIPT_LINES.length; lineIdx++) {
+        if (currentToken !== animationToken) return;
+
+        const step = SCRIPT_LINES[lineIdx];
+        const el = lineElements[lineIdx];
+
+        lineElements.forEach((item, idx) => {
+          const isActive = idx === lineIdx;
+          item.lineRow.classList.toggle('active-line', isActive);
+          item.caret.style.display = isActive ? 'inline-block' : 'none';
+          item.reflectionSpan.style.display = isActive ? 'block' : 'none';
+        });
+
+        el.caret.classList.add('typing');
+
+        for (let c = 1; c <= step.text.length; c++) {
+          if (currentToken !== animationToken) return;
+
+          const slice = step.text.slice(0, c);
+          const html = highlightCode(slice);
+          el.codeSpan.innerHTML = html;
+          el.reflectionSpan.innerHTML = html;
+
+          if (step.text[c - 1] !== ' ') {
+            triggerKeyClick();
+          }
+
+          updateCamera(lineIdx, c, false);
+
+          if (lineIdx === 9 && el.acPopup) {
+            if (c >= 8 && c <= 11) {
+              el.acPopup.classList.add('visible');
+              if (c === 10) {
+                await wait(320);
+              }
+            } else {
+              el.acPopup.classList.remove('visible');
+            }
+          }
+
+          const baseDelay = step.charDelay || 48;
+          const jitter = Math.random() * 24;
+          await wait(baseDelay + jitter);
+        }
+
+        el.caret.classList.remove('typing');
+
+        if (lineIdx === 6 && el.diagEl) {
+          await wait(120);
+          if (currentToken !== animationToken) return;
+          el.diagEl.classList.add('visible');
+        }
+
+        await wait(step.pauseAfter || 220);
+      }
+
+      if (currentToken !== animationToken) return;
+
+      updateCamera(SCRIPT_LINES.length - 1, 1, true);
+    }
+
+    replayBtn.addEventListener('click', () => {
+      runSequence();
+    });
+
+    cameraToggleBtn.addEventListener('click', () => {
+      cameraFollow = !cameraFollow;
+      cameraToggleBtn.classList.toggle('active-mode', cameraFollow);
+      cameraToggleLabel.textContent = cameraFollow ? 'Camera Follow' : 'Full View';
+
+      const activeIdx = lineElements.findIndex((el) => el.lineRow.classList.contains('active-line'));
+      const lineIdx = activeIdx >= 0 ? activeIdx : SCRIPT_LINES.length - 1;
+      const isAtEnd = lineIdx === SCRIPT_LINES.length - 1 && lineElements[lineIdx].codeSpan.textContent === '}';
+      updateCamera(lineIdx, lineElements[lineIdx].codeSpan.textContent.length, isAtEnd);
+    });
+
+    const speeds = [1, 1.5, 0.75];
+    let speedIdx = 0;
+    speedBtn.addEventListener('click', () => {
+      speedIdx = (speedIdx + 1) % speeds.length;
+      speedMultiplier = speeds[speedIdx];
+      speedLabel.textContent = `${speedMultiplier.toFixed(speedMultiplier === 0.75 ? 2 : 1)}x`;
+    });
+
+    soundBtn.addEventListener('click', async () => {
+      soundEnabled = !soundEnabled;
+      if (soundEnabled && typeof Tone !== 'undefined') {
+        await Tone.start();
+      }
+      soundBtn.classList.toggle('active-mode', soundEnabled);
+      soundLabel.textContent = soundEnabled ? 'Sound On' : 'Sound Off';
+      soundIcon.innerHTML = soundEnabled
+        ? '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.54 8.46a5 5 0 0 1 0 7.07" /><path d="M19.07 4.93a10 10 0 0 1 0 14.14" />'
+        : '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><line x1="23" y1="9" x2="17" y2="15" /><line x1="17" y1="9" x2="23" y2="15" />';
+    });
+
+    window.addEventListener('resize', () => {
+      const activeIdx = lineElements.findIndex((el) => el.lineRow.classList.contains('active-line'));
+      if (activeIdx >= 0) {
+        updateCamera(activeIdx, lineElements[activeIdx].codeSpan.textContent.length, false);
+      }
+    });
+
+    window.addEventListener('DOMContentLoaded', runSequence);
+  </script>
+</body>
+</html>
